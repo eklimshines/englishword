@@ -1,0 +1,23 @@
+services:
+  server:
+    build: ./server
+    environment:
+      DATABASE_URL: ${DATABASE_URL}
+      SUPABASE_URL: ${SUPABASE_URL}
+    restart: unless-stopped
+
+  web:
+    build:
+      context: ./web
+      args:
+        VITE_SUPABASE_URL: ${SUPABASE_URL}
+        VITE_SUPABASE_PUBLISHABLE_KEY: ${VITE_SUPABASE_PUBLISHABLE_KEY}
+    ports: ["8080:80"]
+    depends_on: [server]
+
+  # 로컬 Postgres (DB 만 로컬, 로그인은 여전히 Supabase). 사용: docker compose --profile local up
+  db:
+    image: postgres:17-alpine
+    profiles: [local]
+    environment:
+      POSTGRES_PASSWORD: postgres
