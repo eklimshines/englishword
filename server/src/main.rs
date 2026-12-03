@@ -69,13 +69,27 @@ struct Word {
 #[derive(Deserialize)]
 struct DayQuery {
     day: i32,
+    #[serde(default = "default_kind")]
+    kind: String,
+}
+fn default_kind() -> String {
+    "word".into()
 }
 
 async fn words(State(app): AppState, Query(q): Query<DayQuery>) -> Result<Json<Vec<Word>>, StatusCode> {
-    let start = (q.day - 1) * WORDS_PER_DAY;
-    sqlx::query_as("SELECT * FROM words WHERE id > $1 AND id <= $2 ORDER BY id")
-        .bind(start)
-        .bind(start + WORDS_PER_DAY)
+    sqlx::query_as("SELECT * FROM words WHERE kind = $1 ORDER BY id OFFSET $2 LIMIT $3")
+        .bind(q.kind)
+        .bind(i64::from((q.day.max(1) - 1) * WORDS_PER_DAY))
+        .bind(i64::from(WORDS_PER_DAY))
+        .fetch_all(&app.db)
+        .await
+        .map(Json)
+        .map_err(db_err)
+}
+
+/// 탭별 항목 수 [kind, count]
+async fn kinds(State(app): AppState) -> Result<Json<Vec<(String, i64)>>, StatusCode> {
+    sqlx::query_as("SELECT kind, count(*) FROM words GROUP BY kind")
         .fetch_all(&app.db)
         .await
         .map(Json)
@@ -172,6 +186,7 @@ async fn main() {
 
     let app = Router::new()
         .route("/api/words", get(words))
+        .route("/api/kinds", get(kinds))
         .route("/api/progress", get(progress))
         .route("/api/progress/{id}", put(mark).delete(unmark))
         .route("/api/mistakes", get(mistakes))

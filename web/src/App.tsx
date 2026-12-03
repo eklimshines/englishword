@@ -12,8 +12,10 @@ type Word = {
   collocations: string[]
 }
 
-const DAYS = 50
-const dayOf = (id: number) => Math.ceil(id / 20)
+const PER_DAY = 20
+const KINDS = { word: '단어', phrasal: '구동사', sentence: '문장' }
+type Kind = keyof typeof KINDS
+const dayOf = (id: number) => Math.ceil(id / PER_DAY) // 단어(id 1~1000) 전용: 유의어 점프에만 씀
 
 const shuffle = <T,>(a: T[]) => a.map((x) => [Math.random(), x] as const).sort((p, q) => p[0] - q[0]).map((p) => p[1])
 
@@ -99,6 +101,8 @@ function Study({ session }: { session: Session }) {
   const loadMistakes = () =>
     api('/api/mistakes').then((r) => r.json()).then((rows: [number, number][]) => setMistakes(Object.fromEntries(rows)))
 
+  const [kind, setKind] = useStored<Kind>('kind', 'word')
+  const [counts, setCounts] = useState<Partial<Record<Kind, number>>>({})
   const [day, setDay] = useStored('day', 1)
   const [known, setKnown] = useState<number[]>([])
   const [mistakes, setMistakes] = useState<Record<number, number>>({}) // word id → 틀린 횟수
@@ -115,13 +119,14 @@ function Study({ session }: { session: Session }) {
   useEffect(() => {
     loadKnown()
     loadMistakes()
+    fetch('/api/kinds').then((r) => r.json()).then((rows: [Kind, number][]) => setCounts(Object.fromEntries(rows)))
   }, [session.user.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     setRevealed([])
     track.current?.scrollTo({ left: 0 })
-    fetch(`/api/words?day=${day}`).then((r) => r.json()).then(setWords)
-  }, [day])
+    fetch(`/api/words?kind=${kind}&day=${day}`).then((r) => r.json()).then(setWords)
+  }, [kind, day])
 
   useEffect(() => {
     if (jumpTo && words.some((w) => w.id === jumpTo)) {
@@ -143,6 +148,7 @@ function Study({ session }: { session: Session }) {
     if (!r.ok) loadMistakes()
   }
   const jump = (id: number) => {
+    setKind('word')
     setDay(dayOf(id))
     setJumpTo(id)
   }
@@ -153,8 +159,15 @@ function Study({ session }: { session: Session }) {
     <main>
       <header>
         <h1>VOCA 1000</h1>
+        <nav className="tabs">
+          {Object.entries(KINDS).map(([k, label]) => (
+            <button key={k} className={k === kind ? 'on' : ''} onClick={() => { setKind(k as Kind); setDay(1) }}>
+              {label}
+            </button>
+          ))}
+        </nav>
         <select value={day} onChange={(e) => setDay(+e.target.value)}>
-          {Array.from({ length: DAYS }, (_, i) => (
+          {Array.from({ length: Math.max(1, Math.ceil((counts[kind] ?? 0) / PER_DAY)) }, (_, i) => (
             <option key={i} value={i + 1}>
               DAY {i + 1}
             </option>
@@ -166,17 +179,18 @@ function Study({ session }: { session: Session }) {
           <label><input type="checkbox" checked={onlyUnknown} onChange={(e) => setOnlyUnknown(e.target.checked)} /> 안 외운 것만</label>
           <label><input type="checkbox" checked={onlyMissed} onChange={(e) => setOnlyMissed(e.target.checked)} /> 틀린 것만</label>
         </>}
-        <span className="progress">외운 단어 {known.length} / 1000</span>
+        <span className="progress">외운 것 {known.length} / {Object.values(counts).reduce((a, b) => a + b, 0)}</span>
         <button onClick={() => supabase.auth.signOut()}>로그아웃</button>
       </header>
 
-      {mode === 'quiz' ? <Quiz key={day} words={words} onAnswer={record} /> : <>
+      {mode === 'quiz' ? <Quiz key={`${kind}${day}`} words={words} onAnswer={record} /> : <>
       <div
         className="track"
         ref={track}
         tabIndex={0}
         onScroll={(e) => setIdx(Math.round(e.currentTarget.scrollLeft / e.currentTarget.clientWidth))}
       >
+      {!words.length && <p className="empty">아직 데이터가 없어요</p>}
       {shown.map((w, i) => {
         const covered = hide && !revealed.includes(w.id)
         return (

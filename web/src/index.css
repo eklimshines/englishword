@@ -36,3 +36,7 @@ ul { margin: .3rem 0; padding: 0; list-style: none; font-size: 1.2rem; opacity: 
 .quiz button.wrong { background: #ef444444; border-color: #ef4444; opacity: 1; }
 .quiz .next { min-width: 10rem; }
 .missed { margin-left: .5rem; font-size: .9rem; color: #ef4444; vertical-align: middle; }
+.tabs { display: flex; gap: .25rem; }
+.tabs button { font: inherit; padding: .35rem .8rem; border-radius: 999px; border: 1px solid #8886; background: none; color: inherit; cursor: pointer; }
+.tabs button.on { background: #3b82f6; border-color: #3b82f6; color: white; }
+.empty { margin: auto; opacity: .6; }
