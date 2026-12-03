@@ -1,4 +1,4 @@
-import { type FormEvent, useEffect, useRef, useState } from 'react'
+import { type FormEvent, useEffect, useMemo, useRef, useState } from 'react'
 import { type Session, createClient } from '@supabase/supabase-js'
 
 const supabase = createClient(import.meta.env.VITE_SUPABASE_URL, import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY)
@@ -14,6 +14,38 @@ type Word = {
 
 const DAYS = 50
 const dayOf = (id: number) => Math.ceil(id / 20)
+
+const shuffle = <T,>(a: T[]) => a.map((x) => [Math.random(), x] as const).sort((p, q) => p[0] - q[0]).map((p) => p[1])
+
+type Question = { kind: string; prompt: string; answer: string; choices: string[] }
+
+// DAY의 20단어로 단어당 1문제, 유형은 랜덤. 오답 보기는 같은 DAY의 다른 단어에서 뽑음
+function makeQuiz(words: Word[]): Question[] {
+  const pick = (answer: string, pool: string[], exclude: string[] = []) =>
+    shuffle([answer, ...shuffle([...new Set(pool)].filter((x) => x !== answer && !exclude.includes(x))).slice(0, 3)])
+  return shuffle(words).map((w) => {
+    const others = words.filter((o) => o !== w)
+    const re = new RegExp(w.word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\w*', 'i') // abate → abated 도 매칭
+    const sentence = shuffle(w.collocations).find((c) => re.test(c) && c.replace(re, '').trim())
+    const syn = shuffle(w.synonyms)[0]?.word
+    const kinds = ['meaning', 'word', ...(syn ? ['synonym'] : []), ...(sentence ? ['sentence'] : [])]
+    switch (shuffle(kinds)[0]) {
+      case 'meaning':
+        return { kind: '알맞은 뜻 고르기', prompt: w.word, answer: w.meaning, choices: pick(w.meaning, others.map((o) => o.meaning)) }
+      case 'synonym':
+        return {
+          kind: '유의어 고르기',
+          prompt: w.word,
+          answer: syn!,
+          choices: pick(syn!, others.flatMap((o) => [o.word, ...o.synonyms.map((s) => s.word)]), w.synonyms.map((s) => s.word)),
+        }
+      case 'sentence':
+        return { kind: '빈칸에 알맞은 단어', prompt: sentence!.replace(re, '_____'), answer: w.word, choices: pick(w.word, others.map((o) => o.word)) }
+      default:
+        return { kind: '알맞은 영어 단어 고르기', prompt: w.meaning, answer: w.word, choices: pick(w.word, others.map((o) => o.word)) }
+    }
+  })
+}
 
 // 화면 설정(DAY, 가리기 등)은 브라우저에, 외운 단어는 서버(progress 테이블)에 저장
 function useStored<T>(key: string, init: T) {
@@ -66,6 +98,7 @@ function Study({ session }: { session: Session }) {
 
   const [day, setDay] = useStored('day', 1)
   const [known, setKnown] = useState<number[]>([])
+  const [mode, setMode] = useStored<'study' | 'quiz'>('mode', 'study')
   const [hide, setHide] = useStored('hide', false)
   const [onlyUnknown, setOnlyUnknown] = useStored('onlyUnknown', false)
   const [words, setWords] = useState<Word[]>([])
@@ -115,12 +148,16 @@ function Study({ session }: { session: Session }) {
             </option>
           ))}
         </select>
-        <label><input type="checkbox" checked={hide} onChange={(e) => setHide(e.target.checked)} /> 뜻 가리기</label>
-        <label><input type="checkbox" checked={onlyUnknown} onChange={(e) => setOnlyUnknown(e.target.checked)} /> 안 외운 것만</label>
+        <button onClick={() => setMode(mode === 'quiz' ? 'study' : 'quiz')}>{mode === 'quiz' ? '단어장' : '퀴즈'}</button>
+        {mode === 'study' && <>
+          <label><input type="checkbox" checked={hide} onChange={(e) => setHide(e.target.checked)} /> 뜻 가리기</label>
+          <label><input type="checkbox" checked={onlyUnknown} onChange={(e) => setOnlyUnknown(e.target.checked)} /> 안 외운 것만</label>
+        </>}
         <span className="progress">외운 단어 {known.length} / 1000</span>
         <button onClick={() => supabase.auth.signOut()}>로그아웃</button>
       </header>
 
+      {mode === 'quiz' ? <Quiz key={day} words={words} /> : <>
       <div
         className="track"
         ref={track}
@@ -131,7 +168,6 @@ function Study({ session }: { session: Session }) {
         const covered = hide && !revealed.includes(w.id)
         return (
           <article key={w.id} id={`w${w.id}`} className={`${known.includes(w.id) ? 'known' : ''} ${i === idx ? 'current' : ''}`}>
-            <input type="checkbox" aria-label="외움" checked={known.includes(w.id)} onChange={() => toggleKnown(w.id)} />
             <div>
               <h2>
                 <small>{String(w.id).padStart(3, '0')}</small> {w.word} <em>{w.pos}</em>
@@ -146,6 +182,7 @@ function Study({ session }: { session: Session }) {
                 <ul>{w.collocations.map((c) => <li key={c}>{c}</li>)}</ul>
               </div>
             </div>
+            <input type="checkbox" aria-label="외움" checked={known.includes(w.id)} onChange={() => toggleKnown(w.id)} />
           </article>
         )
       })}
@@ -155,6 +192,44 @@ function Study({ session }: { session: Session }) {
         <span>{shown.length ? Math.min(idx + 1, shown.length) : 0} / {shown.length}</span>
         <button onClick={() => go(1)} disabled={idx >= shown.length - 1}>▶</button>
       </nav>
+      </>}
     </main>
+  )
+}
+
+function Quiz({ words }: { words: Word[] }) {
+  const [round, setRound] = useState(0)
+  const qs = useMemo(() => makeQuiz(words), [words, round]) // eslint-disable-line react-hooks/exhaustive-deps
+  const [i, setI] = useState(0)
+  const [picked, setPicked] = useState<string | null>(null)
+  const [score, setScore] = useState(0)
+  const q = qs[i]
+
+  if (!qs.length) return null
+  if (!q)
+    return (
+      <section className="quiz">
+        <h2>{score} / {qs.length}</h2>
+        <button className="next" onClick={() => { setRound(round + 1); setI(0); setScore(0) }}>다시 풀기</button>
+      </section>
+    )
+  return (
+    <section className="quiz">
+      <p className="kind">{i + 1} / {qs.length} · {q.kind}</p>
+      <h2>{q.prompt}</h2>
+      <div className="choices">
+        {q.choices.map((c) => (
+          <button
+            key={c}
+            disabled={!!picked}
+            className={picked ? (c === q.answer ? 'right' : c === picked ? 'wrong' : '') : ''}
+            onClick={() => { setPicked(c); if (c === q.answer) setScore(score + 1) }}
+          >
+            {c}
+          </button>
+        ))}
+      </div>
+      {picked && <button className="next" onClick={() => { setPicked(null); setI(i + 1) }}>다음</button>}
+    </section>
   )
 }

@@ -8,21 +8,30 @@ header h1 { font-size: 1.2rem; margin: 0; }
 article { position: relative; flex: 0 0 100%; box-sizing: border-box; scroll-snap-align: center; display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; padding: 2rem 1.5rem; min-height: 50vh; border: 1px solid #8884; border-radius: 12px;
   transform: scale(.88); opacity: .3; transition: transform .35s ease, opacity .35s ease; }
 article.current { transform: none; opacity: 1; }
-article h2 { font-size: 2.4rem; margin-bottom: .5rem; }
+article h2 { font-size: 3.4rem; margin-bottom: .5rem; }
 .pager { display: flex; justify-content: center; align-items: center; gap: 2rem; padding: 1.5rem 0 2rem; font-size: 1.1rem; }
 .pager button { font: inherit; font-size: 1.5rem; width: 4rem; height: 4rem; border-radius: 50%; border: 1px solid #8886; background: #8882; cursor: pointer; }
 .pager button:disabled { opacity: .3; cursor: default; }
 article.known > div { opacity: .5; }
-article > input { position: absolute; top: 1rem; left: 1rem; transform: scale(1.4); }
+article > input { width: 2.5rem; height: 2.5rem; margin-top: 1.5rem; cursor: pointer; }
 h2 { margin: 0; }
 h2 small { opacity: .5; font-size: .75rem; }
 h2 em { font-size: .8rem; opacity: .6; }
 .meaning { margin: .5rem 0; font-size: 1.2rem; }
-.syn { display: flex; flex-wrap: wrap; justify-content: center; gap: .5rem; margin: .3rem 0; font-size: .9rem; }
+.syn { display: flex; flex-wrap: wrap; justify-content: center; gap: .5rem; margin: .3rem 0; font-size: 1.2rem; }
 .syn button { all: unset; cursor: pointer; color: #3b82f6; }
-ul { margin: .3rem 0; padding: 0; list-style: none; font-size: .9rem; opacity: .85; }
+ul { margin: .3rem 0; padding: 0; list-style: none; font-size: 1.2rem; opacity: .85; }
 .covered { filter: blur(6px); cursor: pointer; user-select: none; }
 .covered * { pointer-events: none; }
 .login { max-width: 320px; padding-top: 20vh; }
 .login form { display: flex; flex-direction: column; gap: .5rem; }
 .login input, .login button { padding: .6rem; font: inherit; }
+.quiz { flex: 1; display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; gap: 1rem; padding: 2rem 0; }
+.quiz .kind { opacity: .6; margin: 0; }
+.quiz h2 { font-size: 2.2rem; }
+.choices { display: grid; gap: .6rem; width: 100%; max-width: 480px; }
+.quiz button { font: inherit; font-size: 1.1rem; padding: .9rem; border-radius: 10px; border: 1px solid #8886; background: #8881; color: inherit; cursor: pointer; }
+.quiz button:disabled { cursor: default; opacity: .6; }
+.quiz button.right { background: #22c55e44; border-color: #22c55e; opacity: 1; }
+.quiz button.wrong { background: #ef444444; border-color: #ef4444; opacity: 1; }
+.quiz .next { min-width: 10rem; }
