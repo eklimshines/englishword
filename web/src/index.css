@@ -35,3 +35,4 @@ ul { margin: .3rem 0; padding: 0; list-style: none; font-size: 1.2rem; opacity: 
 .quiz button.right { background: #22c55e44; border-color: #22c55e; opacity: 1; }
 .quiz button.wrong { background: #ef444444; border-color: #ef4444; opacity: 1; }
 .quiz .next { min-width: 10rem; }
+.missed { margin-left: .5rem; font-size: .9rem; color: #ef4444; vertical-align: middle; }

@@ -112,6 +112,39 @@ async fn unmark(State(app): AppState, User(uid): User, Path(id): Path<i32>) -> R
         .map_err(db_err)
 }
 
+/// 틀린 단어 [word_id, 틀린 횟수] 목록
+async fn mistakes(State(app): AppState, User(uid): User) -> Result<Json<Vec<(i32, i32)>>, StatusCode> {
+    sqlx::query_as("SELECT word_id, count FROM mistakes WHERE user_id = $1::uuid ORDER BY word_id")
+        .bind(uid)
+        .fetch_all(&app.db)
+        .await
+        .map(Json)
+        .map_err(db_err)
+}
+
+async fn miss(State(app): AppState, User(uid): User, Path(id): Path<i32>) -> Result<StatusCode, StatusCode> {
+    sqlx::query(
+        "INSERT INTO mistakes (user_id, word_id) VALUES ($1::uuid, $2)
+         ON CONFLICT (user_id, word_id) DO UPDATE SET count = mistakes.count + 1, updated_at = now()",
+    )
+    .bind(uid)
+    .bind(id)
+    .execute(&app.db)
+    .await
+    .map(|_| StatusCode::NO_CONTENT)
+    .map_err(db_err)
+}
+
+async fn unmiss(State(app): AppState, User(uid): User, Path(id): Path<i32>) -> Result<StatusCode, StatusCode> {
+    sqlx::query("DELETE FROM mistakes WHERE user_id = $1::uuid AND word_id = $2")
+        .bind(uid)
+        .bind(id)
+        .execute(&app.db)
+        .await
+        .map(|_| StatusCode::NO_CONTENT)
+        .map_err(db_err)
+}
+
 #[tokio::main]
 async fn main() {
     let env = |k: &str| std::env::var(k).unwrap_or_else(|_| panic!("{k} must be set"));
@@ -141,6 +174,8 @@ async fn main() {
         .route("/api/words", get(words))
         .route("/api/progress", get(progress))
         .route("/api/progress/{id}", put(mark).delete(unmark))
+        .route("/api/mistakes", get(mistakes))
+        .route("/api/mistakes/{id}", put(miss).delete(unmiss))
         .with_state(Arc::new(App { db, jwks, validation }));
     let listener = tokio::net::TcpListener::bind("0.0.0.0:3000").await.unwrap();
     println!("listening on :3000");

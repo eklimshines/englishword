@@ -17,7 +17,7 @@ const dayOf = (id: number) => Math.ceil(id / 20)
 
 const shuffle = <T,>(a: T[]) => a.map((x) => [Math.random(), x] as const).sort((p, q) => p[0] - q[0]).map((p) => p[1])
 
-type Question = { kind: string; prompt: string; answer: string; choices: string[] }
+type Question = { id: number; kind: string; prompt: string; answer: string; choices: string[] }
 
 // DAY의 20단어로 단어당 1문제, 유형은 랜덤. 오답 보기는 같은 DAY의 다른 단어에서 뽑음
 function makeQuiz(words: Word[]): Question[] {
@@ -31,18 +31,19 @@ function makeQuiz(words: Word[]): Question[] {
     const kinds = ['meaning', 'word', ...(syn ? ['synonym'] : []), ...(sentence ? ['sentence'] : [])]
     switch (shuffle(kinds)[0]) {
       case 'meaning':
-        return { kind: '알맞은 뜻 고르기', prompt: w.word, answer: w.meaning, choices: pick(w.meaning, others.map((o) => o.meaning)) }
+        return { id: w.id, kind: '알맞은 뜻 고르기', prompt: w.word, answer: w.meaning, choices: pick(w.meaning, others.map((o) => o.meaning)) }
       case 'synonym':
         return {
+          id: w.id,
           kind: '유의어 고르기',
           prompt: w.word,
           answer: syn!,
           choices: pick(syn!, others.flatMap((o) => [o.word, ...o.synonyms.map((s) => s.word)]), w.synonyms.map((s) => s.word)),
         }
       case 'sentence':
-        return { kind: '빈칸에 알맞은 단어', prompt: sentence!.replace(re, '_____'), answer: w.word, choices: pick(w.word, others.map((o) => o.word)) }
+        return { id: w.id, kind: '빈칸에 알맞은 단어', prompt: sentence!.replace(re, '_____'), answer: w.word, choices: pick(w.word, others.map((o) => o.word)) }
       default:
-        return { kind: '알맞은 영어 단어 고르기', prompt: w.meaning, answer: w.word, choices: pick(w.word, others.map((o) => o.word)) }
+        return { id: w.id, kind: '알맞은 영어 단어 고르기', prompt: w.meaning, answer: w.word, choices: pick(w.word, others.map((o) => o.word)) }
     }
   })
 }
@@ -95,9 +96,13 @@ function Study({ session }: { session: Session }) {
   const api = (path: string, method = 'GET') =>
     fetch(path, { method, headers: { Authorization: `Bearer ${session.access_token}` } })
   const loadKnown = () => api('/api/progress').then((r) => r.json()).then(setKnown)
+  const loadMistakes = () =>
+    api('/api/mistakes').then((r) => r.json()).then((rows: [number, number][]) => setMistakes(Object.fromEntries(rows)))
 
   const [day, setDay] = useStored('day', 1)
   const [known, setKnown] = useState<number[]>([])
+  const [mistakes, setMistakes] = useState<Record<number, number>>({}) // word id → 틀린 횟수
+  const [onlyMissed, setOnlyMissed] = useStored('onlyMissed', false)
   const [mode, setMode] = useStored<'study' | 'quiz'>('mode', 'study')
   const [hide, setHide] = useStored('hide', false)
   const [onlyUnknown, setOnlyUnknown] = useStored('onlyUnknown', false)
@@ -109,6 +114,7 @@ function Study({ session }: { session: Session }) {
 
   useEffect(() => {
     loadKnown()
+    loadMistakes()
   }, [session.user.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
@@ -130,11 +136,17 @@ function Study({ session }: { session: Session }) {
     const r = await api(`/api/progress/${id}`, has ? 'DELETE' : 'PUT')
     if (!r.ok) loadKnown() // 실패하면 서버 상태로 되돌림
   }
+  // 퀴즈 결과: 틀리면 횟수 +1, 맞히면 틀린 목록에서 뺌
+  const record = async (id: number, ok: boolean) => {
+    setMistakes(({ [id]: n = 0, ...rest }) => (ok ? rest : { ...rest, [id]: n + 1 }))
+    const r = await api(`/api/mistakes/${id}`, ok ? 'DELETE' : 'PUT')
+    if (!r.ok) loadMistakes()
+  }
   const jump = (id: number) => {
     setDay(dayOf(id))
     setJumpTo(id)
   }
-  const shown = onlyUnknown ? words.filter((w) => !known.includes(w.id)) : words
+  const shown = words.filter((w) => (!onlyUnknown || !known.includes(w.id)) && (!onlyMissed || mistakes[w.id]))
   const go = (d: number) => track.current?.scrollBy({ left: d * track.current.clientWidth, behavior: 'smooth' })
 
   return (
@@ -152,12 +164,13 @@ function Study({ session }: { session: Session }) {
         {mode === 'study' && <>
           <label><input type="checkbox" checked={hide} onChange={(e) => setHide(e.target.checked)} /> 뜻 가리기</label>
           <label><input type="checkbox" checked={onlyUnknown} onChange={(e) => setOnlyUnknown(e.target.checked)} /> 안 외운 것만</label>
+          <label><input type="checkbox" checked={onlyMissed} onChange={(e) => setOnlyMissed(e.target.checked)} /> 틀린 것만</label>
         </>}
         <span className="progress">외운 단어 {known.length} / 1000</span>
         <button onClick={() => supabase.auth.signOut()}>로그아웃</button>
       </header>
 
-      {mode === 'quiz' ? <Quiz key={day} words={words} /> : <>
+      {mode === 'quiz' ? <Quiz key={day} words={words} onAnswer={record} /> : <>
       <div
         className="track"
         ref={track}
@@ -171,6 +184,7 @@ function Study({ session }: { session: Session }) {
             <div>
               <h2>
                 <small>{String(w.id).padStart(3, '0')}</small> {w.word} <em>{w.pos}</em>
+                {mistakes[w.id] && <span className="missed">✗{mistakes[w.id]}</span>}
               </h2>
               <div className={covered ? 'covered' : ''} onClick={() => covered && setRevealed([...revealed, w.id])}>
                 <p className="meaning">{w.meaning}</p>
@@ -197,7 +211,7 @@ function Study({ session }: { session: Session }) {
   )
 }
 
-function Quiz({ words }: { words: Word[] }) {
+function Quiz({ words, onAnswer }: { words: Word[]; onAnswer: (id: number, ok: boolean) => void }) {
   const [round, setRound] = useState(0)
   const fresh = useMemo(() => makeQuiz(words), [words, round]) // eslint-disable-line react-hooks/exhaustive-deps
   const [retry, setRetry] = useState<Question[] | null>(null) // 틀린 문제만 다시 풀 때
@@ -231,7 +245,11 @@ function Quiz({ words }: { words: Word[] }) {
             key={c}
             disabled={!!picked}
             className={picked ? (c === q.answer ? 'right' : c === picked ? 'wrong' : '') : ''}
-            onClick={() => { setPicked(c); if (c !== q.answer) setWrong([...wrong, q]) }}
+            onClick={() => {
+              setPicked(c)
+              onAnswer(q.id, c === q.answer)
+              if (c !== q.answer) setWrong([...wrong, q])
+            }}
           >
             {c}
           </button>
