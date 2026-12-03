@@ -127,10 +127,10 @@ function Study({ session }: { session: Session }) {
         tabIndex={0}
         onScroll={(e) => setIdx(Math.round(e.currentTarget.scrollLeft / e.currentTarget.clientWidth))}
       >
-      {shown.map((w) => {
+      {shown.map((w, i) => {
         const covered = hide && !revealed.includes(w.id)
         return (
-          <article key={w.id} id={`w${w.id}`} className={known.includes(w.id) ? 'known' : ''}>
+          <article key={w.id} id={`w${w.id}`} className={`${known.includes(w.id) ? 'known' : ''} ${i === idx ? 'current' : ''}`}>
             <input type="checkbox" aria-label="외움" checked={known.includes(w.id)} onChange={() => toggleKnown(w.id)} />
             <div>
               <h2>
