@@ -1,4 +1,4 @@
-import { type FormEvent, useEffect, useState } from 'react'
+import { type FormEvent, useEffect, useRef, useState } from 'react'
 import { type Session, createClient } from '@supabase/supabase-js'
 
 const supabase = createClient(import.meta.env.VITE_SUPABASE_URL, import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY)
@@ -71,6 +71,8 @@ function Study({ session }: { session: Session }) {
   const [words, setWords] = useState<Word[]>([])
   const [revealed, setRevealed] = useState<number[]>([])
   const [jumpTo, setJumpTo] = useState<number | null>(null)
+  const [idx, setIdx] = useState(0)
+  const track = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     loadKnown()
@@ -78,12 +80,13 @@ function Study({ session }: { session: Session }) {
 
   useEffect(() => {
     setRevealed([])
+    track.current?.scrollTo({ left: 0 })
     fetch(`/api/words?day=${day}`).then((r) => r.json()).then(setWords)
   }, [day])
 
   useEffect(() => {
     if (jumpTo && words.some((w) => w.id === jumpTo)) {
-      document.getElementById(`w${jumpTo}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      document.getElementById(`w${jumpTo}`)?.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'start' })
       setJumpTo(null)
     }
   }, [jumpTo, words])
@@ -99,6 +102,7 @@ function Study({ session }: { session: Session }) {
     setJumpTo(id)
   }
   const shown = onlyUnknown ? words.filter((w) => !known.includes(w.id)) : words
+  const go = (d: number) => track.current?.scrollBy({ left: d * track.current.clientWidth, behavior: 'smooth' })
 
   return (
     <main>
@@ -117,6 +121,12 @@ function Study({ session }: { session: Session }) {
         <button onClick={() => supabase.auth.signOut()}>로그아웃</button>
       </header>
 
+      <div
+        className="track"
+        ref={track}
+        tabIndex={0}
+        onScroll={(e) => setIdx(Math.round(e.currentTarget.scrollLeft / e.currentTarget.clientWidth))}
+      >
       {shown.map((w) => {
         const covered = hide && !revealed.includes(w.id)
         return (
@@ -139,6 +149,12 @@ function Study({ session }: { session: Session }) {
           </article>
         )
       })}
+      </div>
+      <nav className="pager">
+        <button onClick={() => go(-1)} disabled={idx <= 0}>◀</button>
+        <span>{shown.length ? Math.min(idx + 1, shown.length) : 0} / {shown.length}</span>
+        <button onClick={() => go(1)} disabled={idx >= shown.length - 1}>▶</button>
+      </nav>
     </main>
   )
 }
