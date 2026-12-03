@@ -199,23 +199,31 @@ function Study({ session }: { session: Session }) {
 
 function Quiz({ words }: { words: Word[] }) {
   const [round, setRound] = useState(0)
-  const qs = useMemo(() => makeQuiz(words), [words, round]) // eslint-disable-line react-hooks/exhaustive-deps
+  const fresh = useMemo(() => makeQuiz(words), [words, round]) // eslint-disable-line react-hooks/exhaustive-deps
+  const [retry, setRetry] = useState<Question[] | null>(null) // 틀린 문제만 다시 풀 때
+  const qs = retry ?? fresh
   const [i, setI] = useState(0)
   const [picked, setPicked] = useState<string | null>(null)
-  const [score, setScore] = useState(0)
+  const [wrong, setWrong] = useState<Question[]>([])
   const q = qs[i]
+  const start = (next: Question[] | null) => { setRetry(next); setI(0); setWrong([]) }
 
   if (!qs.length) return null
   if (!q)
     return (
       <section className="quiz">
-        <h2>{score} / {qs.length}</h2>
-        <button className="next" onClick={() => { setRound(round + 1); setI(0); setScore(0) }}>다시 풀기</button>
+        <h2>{qs.length - wrong.length} / {qs.length}</h2>
+        {wrong.length > 0 && (
+          <button className="next" onClick={() => start(shuffle(wrong).map((w) => ({ ...w, choices: shuffle(w.choices) })))}>
+            틀린 문제 다시 풀기 ({wrong.length})
+          </button>
+        )}
+        <button className="next" onClick={() => { setRound(round + 1); start(null) }}>새로 풀기</button>
       </section>
     )
   return (
     <section className="quiz">
-      <p className="kind">{i + 1} / {qs.length} · {q.kind}</p>
+      <p className="kind">{retry && '오답 · '}{i + 1} / {qs.length} · {q.kind}</p>
       <h2>{q.prompt}</h2>
       <div className="choices">
         {q.choices.map((c) => (
@@ -223,7 +231,7 @@ function Quiz({ words }: { words: Word[] }) {
             key={c}
             disabled={!!picked}
             className={picked ? (c === q.answer ? 'right' : c === picked ? 'wrong' : '') : ''}
-            onClick={() => { setPicked(c); if (c === q.answer) setScore(score + 1) }}
+            onClick={() => { setPicked(c); if (c !== q.answer) setWrong([...wrong, q]) }}
           >
             {c}
           </button>
