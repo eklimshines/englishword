@@ -5,3 +5,5 @@ web/dist
 .DS_Store
 __pycache__
 *.pdf
+xcuserdata
+ios/Voca/Secrets.swift
