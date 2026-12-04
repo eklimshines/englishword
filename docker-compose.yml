@@ -1,6 +1,7 @@
 services:
   server:
     build: ./server
+    ports: ["3000:3000"] # 개발 시 vite(npm run dev)가 /api 를 여기로 프록시
     environment:
       DATABASE_URL: ${DATABASE_URL}
       SUPABASE_URL: ${SUPABASE_URL}

@@ -1,4 +1,4 @@
-import { type FormEvent, useEffect, useRef, useState } from 'react'
+import { type FormEvent, useEffect, useMemo, useRef, useState } from 'react'
 import { type Session, createClient } from '@supabase/supabase-js'
 
 const supabase = createClient(import.meta.env.VITE_SUPABASE_URL, import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY)
@@ -12,8 +12,43 @@ type Word = {
   collocations: string[]
 }
 
-const DAYS = 50
-const dayOf = (id: number) => Math.ceil(id / 20)
+const PER_DAY = 20
+const KINDS = { word: '단어', phrasal: '구동사', sentence: '문장' }
+type Kind = keyof typeof KINDS
+const dayOf = (id: number) => Math.ceil(id / PER_DAY) // 단어(id 1~1000) 전용: 유의어 점프에만 씀
+
+const shuffle = <T,>(a: T[]) => a.map((x) => [Math.random(), x] as const).sort((p, q) => p[0] - q[0]).map((p) => p[1])
+
+type Question = { id: number; kind: string; prompt: string; answer: string; choices: string[] }
+
+// DAY의 20단어로 단어당 1문제, 유형은 랜덤. 오답 보기는 같은 DAY의 다른 단어에서 뽑음
+function makeQuiz(words: Word[]): Question[] {
+  const pick = (answer: string, pool: string[], exclude: string[] = []) =>
+    shuffle([answer, ...shuffle([...new Set(pool)].filter((x) => x !== answer && !exclude.includes(x))).slice(0, 3)])
+  return shuffle(words).map((w) => {
+    const others = words.filter((o) => o !== w)
+    const re = new RegExp(w.word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\w*', 'i') // abate → abated 도 매칭
+    const sentence = shuffle(w.collocations).find((c) => re.test(c) && c.replace(re, '').trim())
+    const syn = shuffle(w.synonyms)[0]?.word
+    const kinds = ['meaning', 'word', ...(syn ? ['synonym'] : []), ...(sentence ? ['sentence'] : [])]
+    switch (shuffle(kinds)[0]) {
+      case 'meaning':
+        return { id: w.id, kind: '알맞은 뜻 고르기', prompt: w.word, answer: w.meaning, choices: pick(w.meaning, others.map((o) => o.meaning)) }
+      case 'synonym':
+        return {
+          id: w.id,
+          kind: '유의어 고르기',
+          prompt: w.word,
+          answer: syn!,
+          choices: pick(syn!, others.flatMap((o) => [o.word, ...o.synonyms.map((s) => s.word)]), w.synonyms.map((s) => s.word)),
+        }
+      case 'sentence':
+        return { id: w.id, kind: '빈칸에 알맞은 단어', prompt: sentence!.replace(re, '_____'), answer: w.word, choices: pick(w.word, others.map((o) => o.word)) }
+      default:
+        return { id: w.id, kind: '알맞은 영어 단어 고르기', prompt: w.meaning, answer: w.word, choices: pick(w.word, others.map((o) => o.word)) }
+    }
+  })
+}
 
 // 화면 설정(DAY, 가리기 등)은 브라우저에, 외운 단어는 서버(progress 테이블)에 저장
 function useStored<T>(key: string, init: T) {
@@ -63,9 +98,16 @@ function Study({ session }: { session: Session }) {
   const api = (path: string, method = 'GET') =>
     fetch(path, { method, headers: { Authorization: `Bearer ${session.access_token}` } })
   const loadKnown = () => api('/api/progress').then((r) => r.json()).then(setKnown)
+  const loadMistakes = () =>
+    api('/api/mistakes').then((r) => r.json()).then((rows: [number, number][]) => setMistakes(Object.fromEntries(rows)))
 
+  const [kind, setKind] = useStored<Kind>('kind', 'word')
+  const [counts, setCounts] = useState<Partial<Record<Kind, number>>>({})
   const [day, setDay] = useStored('day', 1)
   const [known, setKnown] = useState<number[]>([])
+  const [mistakes, setMistakes] = useState<Record<number, number>>({}) // word id → 틀린 횟수
+  const [onlyMissed, setOnlyMissed] = useStored('onlyMissed', false)
+  const [mode, setMode] = useStored<'study' | 'quiz'>('mode', 'study')
   const [hide, setHide] = useStored('hide', false)
   const [onlyUnknown, setOnlyUnknown] = useStored('onlyUnknown', false)
   const [words, setWords] = useState<Word[]>([])
@@ -76,13 +118,15 @@ function Study({ session }: { session: Session }) {
 
   useEffect(() => {
     loadKnown()
+    loadMistakes()
+    fetch('/api/kinds').then((r) => r.json()).then((rows: [Kind, number][]) => setCounts(Object.fromEntries(rows)))
   }, [session.user.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     setRevealed([])
     track.current?.scrollTo({ left: 0 })
-    fetch(`/api/words?day=${day}`).then((r) => r.json()).then(setWords)
-  }, [day])
+    fetch(`/api/words?kind=${kind}&day=${day}`).then((r) => r.json()).then(setWords)
+  }, [kind, day])
 
   useEffect(() => {
     if (jumpTo && words.some((w) => w.id === jumpTo)) {
@@ -97,44 +141,64 @@ function Study({ session }: { session: Session }) {
     const r = await api(`/api/progress/${id}`, has ? 'DELETE' : 'PUT')
     if (!r.ok) loadKnown() // 실패하면 서버 상태로 되돌림
   }
+  // 퀴즈 결과: 틀리면 횟수 +1, 맞히면 틀린 목록에서 뺌
+  const record = async (id: number, ok: boolean) => {
+    setMistakes(({ [id]: n = 0, ...rest }) => (ok ? rest : { ...rest, [id]: n + 1 }))
+    const r = await api(`/api/mistakes/${id}`, ok ? 'DELETE' : 'PUT')
+    if (!r.ok) loadMistakes()
+  }
   const jump = (id: number) => {
+    setKind('word')
     setDay(dayOf(id))
     setJumpTo(id)
   }
-  const shown = onlyUnknown ? words.filter((w) => !known.includes(w.id)) : words
+  const shown = words.filter((w) => (!onlyUnknown || !known.includes(w.id)) && (!onlyMissed || mistakes[w.id]))
   const go = (d: number) => track.current?.scrollBy({ left: d * track.current.clientWidth, behavior: 'smooth' })
 
   return (
     <main>
       <header>
         <h1>VOCA 1000</h1>
+        <nav className="tabs">
+          {Object.entries(KINDS).map(([k, label]) => (
+            <button key={k} className={k === kind ? 'on' : ''} onClick={() => { setKind(k as Kind); setDay(1) }}>
+              {label}
+            </button>
+          ))}
+        </nav>
         <select value={day} onChange={(e) => setDay(+e.target.value)}>
-          {Array.from({ length: DAYS }, (_, i) => (
+          {Array.from({ length: Math.max(1, Math.ceil((counts[kind] ?? 0) / PER_DAY)) }, (_, i) => (
             <option key={i} value={i + 1}>
               DAY {i + 1}
             </option>
           ))}
         </select>
-        <label><input type="checkbox" checked={hide} onChange={(e) => setHide(e.target.checked)} /> 뜻 가리기</label>
-        <label><input type="checkbox" checked={onlyUnknown} onChange={(e) => setOnlyUnknown(e.target.checked)} /> 안 외운 것만</label>
-        <span className="progress">외운 단어 {known.length} / 1000</span>
+        <button onClick={() => setMode(mode === 'quiz' ? 'study' : 'quiz')}>{mode === 'quiz' ? '단어장' : '퀴즈'}</button>
+        {mode === 'study' && <>
+          <label><input type="checkbox" checked={hide} onChange={(e) => setHide(e.target.checked)} /> 뜻 가리기</label>
+          <label><input type="checkbox" checked={onlyUnknown} onChange={(e) => setOnlyUnknown(e.target.checked)} /> 안 외운 것만</label>
+          <label><input type="checkbox" checked={onlyMissed} onChange={(e) => setOnlyMissed(e.target.checked)} /> 틀린 것만</label>
+        </>}
+        <span className="progress">외운 것 {known.length} / {Object.values(counts).reduce((a, b) => a + b, 0)}</span>
         <button onClick={() => supabase.auth.signOut()}>로그아웃</button>
       </header>
 
+      {mode === 'quiz' ? <Quiz key={`${kind}${day}`} words={words} onAnswer={record} /> : <>
       <div
         className="track"
         ref={track}
         tabIndex={0}
         onScroll={(e) => setIdx(Math.round(e.currentTarget.scrollLeft / e.currentTarget.clientWidth))}
       >
+      {!words.length && <p className="empty">아직 데이터가 없어요</p>}
       {shown.map((w, i) => {
         const covered = hide && !revealed.includes(w.id)
         return (
           <article key={w.id} id={`w${w.id}`} className={`${known.includes(w.id) ? 'known' : ''} ${i === idx ? 'current' : ''}`}>
-            <input type="checkbox" aria-label="외움" checked={known.includes(w.id)} onChange={() => toggleKnown(w.id)} />
             <div>
               <h2>
                 <small>{String(w.id).padStart(3, '0')}</small> {w.word} <em>{w.pos}</em>
+                {mistakes[w.id] && <span className="missed">✗{mistakes[w.id]}</span>}
               </h2>
               <div className={covered ? 'covered' : ''} onClick={() => covered && setRevealed([...revealed, w.id])}>
                 <p className="meaning">{w.meaning}</p>
@@ -146,6 +210,7 @@ function Study({ session }: { session: Session }) {
                 <ul>{w.collocations.map((c) => <li key={c}>{c}</li>)}</ul>
               </div>
             </div>
+            <input type="checkbox" aria-label="외움" checked={known.includes(w.id)} onChange={() => toggleKnown(w.id)} />
           </article>
         )
       })}
@@ -155,6 +220,56 @@ function Study({ session }: { session: Session }) {
         <span>{shown.length ? Math.min(idx + 1, shown.length) : 0} / {shown.length}</span>
         <button onClick={() => go(1)} disabled={idx >= shown.length - 1}>▶</button>
       </nav>
+      </>}
     </main>
+  )
+}
+
+function Quiz({ words, onAnswer }: { words: Word[]; onAnswer: (id: number, ok: boolean) => void }) {
+  const [round, setRound] = useState(0)
+  const fresh = useMemo(() => makeQuiz(words), [words, round]) // eslint-disable-line react-hooks/exhaustive-deps
+  const [retry, setRetry] = useState<Question[] | null>(null) // 틀린 문제만 다시 풀 때
+  const qs = retry ?? fresh
+  const [i, setI] = useState(0)
+  const [picked, setPicked] = useState<string | null>(null)
+  const [wrong, setWrong] = useState<Question[]>([])
+  const q = qs[i]
+  const start = (next: Question[] | null) => { setRetry(next); setI(0); setWrong([]) }
+
+  if (!qs.length) return null
+  if (!q)
+    return (
+      <section className="quiz">
+        <h2>{qs.length - wrong.length} / {qs.length}</h2>
+        {wrong.length > 0 && (
+          <button className="next" onClick={() => start(shuffle(wrong).map((w) => ({ ...w, choices: shuffle(w.choices) })))}>
+            틀린 문제 다시 풀기 ({wrong.length})
+          </button>
+        )}
+        <button className="next" onClick={() => { setRound(round + 1); start(null) }}>새로 풀기</button>
+      </section>
+    )
+  return (
+    <section className="quiz">
+      <p className="kind">{retry && '오답 · '}{i + 1} / {qs.length} · {q.kind}</p>
+      <h2>{q.prompt}</h2>
+      <div className="choices">
+        {q.choices.map((c) => (
+          <button
+            key={c}
+            disabled={!!picked}
+            className={picked ? (c === q.answer ? 'right' : c === picked ? 'wrong' : '') : ''}
+            onClick={() => {
+              setPicked(c)
+              onAnswer(q.id, c === q.answer)
+              if (c !== q.answer) setWrong([...wrong, q])
+            }}
+          >
+            {c}
+          </button>
+        ))}
+      </div>
+      {picked && <button className="next" onClick={() => { setPicked(null); setI(i + 1) }}>다음</button>}
+    </section>
   )
 }
