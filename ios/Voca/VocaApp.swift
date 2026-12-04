@@ -31,7 +31,9 @@ func dayOf(_ id: Int) -> Int { (id + 19) / 20 }
 func api(_ path: String, _ method: String = "GET") async throws -> Data {
     var req = URLRequest(url: URL(string: "\(Config.api)/api/\(path)")!)
     req.httpMethod = method
-    req.setValue("Bearer \(try await supabase.auth.session.accessToken)", forHTTPHeaderField: "Authorization")
+    if let token = try? await supabase.auth.session.accessToken { // 게스트(DEBUG)면 토큰 없음: words 만 됨
+        req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+    }
     let (data, res) = try await URLSession.shared.data(for: req)
     guard (200..<300).contains((res as? HTTPURLResponse)?.statusCode ?? 0) else { throw URLError(.badServerResponse) }
     return data
@@ -41,11 +43,12 @@ func api(_ path: String, _ method: String = "GET") async throws -> Data {
 struct VocaApp: App {
     @State private var session: Session?
     @State private var loaded = false
+    @AppStorage("guest") private var guest = false
 
     var body: some Scene {
         WindowGroup {
             Group {
-                if session != nil { StudyView() } else if loaded { LoginView() }
+                if session != nil || guest { StudyView() } else if loaded { LoginView() }
             }
             .task {
                 for await (_, s) in supabase.auth.authStateChanges {
@@ -62,6 +65,7 @@ struct LoginView: View {
     @State private var email = ""
     @State private var sent = false
     @State private var error = ""
+    @AppStorage("guest") private var guest = false
 
     var body: some View {
         VStack(spacing: 12) {
@@ -87,6 +91,9 @@ struct LoginView: View {
                 .disabled(email.isEmpty)
                 if !error.isEmpty { Text(error).foregroundStyle(.red) }
             }
+            #if DEBUG
+            Button("로그인 없이 보기 (DEBUG)") { guest = true }.font(.footnote)
+            #endif
         }
         .padding()
         .frame(maxWidth: 320)
@@ -97,6 +104,7 @@ struct StudyView: View {
     @AppStorage("day") private var day = 1
     @AppStorage("hide") private var hide = false
     @AppStorage("onlyUnknown") private var onlyUnknown = false
+    @AppStorage("guest") private var guest = false
     @State private var words: [Word] = []
     @State private var known: Set<Int> = []
     @State private var revealed: Set<Int> = []
@@ -144,7 +152,7 @@ struct StudyView: View {
                     ForEach(1...days, id: \.self) { Text("DAY \($0)").tag($0) }
                 }
                 Spacer()
-                Button("로그아웃") { Task { try? await supabase.auth.signOut() } }
+                Button("로그아웃") { guest = false; Task { try? await supabase.auth.signOut() } }
             }
             HStack {
                 Toggle("뜻 가리기", isOn: $hide).toggleStyle(.button)
