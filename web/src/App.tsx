@@ -153,6 +153,7 @@ function Study({ session }: { session: Session }) {
     setJumpTo(id)
   }
   const shown = words.filter((w) => (!onlyUnknown || !known.includes(w.id)) && (!onlyMissed || mistakes[w.id]))
+  const days = Math.max(1, Math.ceil((counts[kind] ?? 0) / PER_DAY))
   const go = (d: number) => track.current?.scrollBy({ left: d * track.current.clientWidth, behavior: 'smooth' })
 
   return (
@@ -167,7 +168,7 @@ function Study({ session }: { session: Session }) {
           ))}
         </nav>
         <select value={day} onChange={(e) => setDay(+e.target.value)}>
-          {Array.from({ length: Math.max(1, Math.ceil((counts[kind] ?? 0) / PER_DAY)) }, (_, i) => (
+          {Array.from({ length: days }, (_, i) => (
             <option key={i} value={i + 1}>
               DAY {i + 1}
             </option>
@@ -216,9 +217,11 @@ function Study({ session }: { session: Session }) {
       })}
       </div>
       <nav className="pager">
+        <button onClick={() => setDay(day - 1)} disabled={day <= 1} title="이전 DAY">«</button>
         <button onClick={() => go(-1)} disabled={idx <= 0}>◀</button>
         <span>{shown.length ? Math.min(idx + 1, shown.length) : 0} / {shown.length}</span>
         <button onClick={() => go(1)} disabled={idx >= shown.length - 1}>▶</button>
+        <button onClick={() => setDay(day + 1)} disabled={day >= days} title="다음 DAY">»</button>
       </nav>
       </>}
     </main>
