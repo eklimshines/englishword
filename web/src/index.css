@@ -40,3 +40,5 @@ ul { margin: .3rem 0; padding: 0; list-style: none; font-size: 1.2rem; opacity: 
 .tabs button { font: inherit; padding: .35rem .8rem; border-radius: 999px; border: 1px solid #8886; background: none; color: inherit; cursor: pointer; }
 .tabs button.on { background: #3b82f6; border-color: #3b82f6; color: white; }
 .empty { margin: auto; opacity: .6; }
+button.say { all: unset; cursor: pointer; vertical-align: middle; }
+h2 button.say { font-size: 1.5rem; }

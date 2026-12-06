@@ -17,6 +17,15 @@ const KINDS = { word: '단어', phrasal: '구동사', sentence: '문장' }
 type Kind = keyof typeof KINDS
 const dayOf = (id: number) => Math.ceil(id / PER_DAY) // 단어(id 1~1000) 전용: 유의어 점프에만 씀
 
+// 브라우저 내장 TTS
+const speak = (text: string) => {
+  speechSynthesis.cancel()
+  speechSynthesis.speak(Object.assign(new SpeechSynthesisUtterance(text), { lang: 'en-US' }))
+}
+
+const isKorean = (s: string) => /[가-힣]/.test(s)
+const sayPrompt = (s: string) => speak(s.replace('_____', '...')) // 빈칸은 쉬고 넘어감 (정답 안 알려줌)
+
 const shuffle = <T,>(a: T[]) => a.map((x) => [Math.random(), x] as const).sort((p, q) => p[0] - q[0]).map((p) => p[1])
 
 type Question = { id: number; kind: string; prompt: string; answer: string; choices: string[] }
@@ -198,7 +207,7 @@ function Study({ session }: { session: Session }) {
           <article key={w.id} id={`w${w.id}`} className={`${known.includes(w.id) ? 'known' : ''} ${i === idx ? 'current' : ''}`}>
             <div>
               <h2>
-                <small>{String(w.id).padStart(3, '0')}</small> {w.word} <em>{w.pos}</em>
+                <small>{String(w.id).padStart(3, '0')}</small> {w.word} <button className="say" onClick={() => speak(w.word)} aria-label="발음 듣기">🔊</button> <em>{w.pos}</em>
                 {mistakes[w.id] && <span className="missed">✗{mistakes[w.id]}</span>}
               </h2>
               <div className={covered ? 'covered' : ''} onClick={() => covered && setRevealed([...revealed, w.id])}>
@@ -208,7 +217,7 @@ function Study({ session }: { session: Session }) {
                     s.ref ? <button key={s.word} onClick={() => jump(s.ref!)}>≈ {s.word}</button> : <span key={s.word}>≈ {s.word}</span>,
                   )}
                 </p>
-                <ul>{w.collocations.map((c) => <li key={c}>{c}</li>)}</ul>
+                <ul>{w.collocations.map((c) => <li key={c}>{c} <button className="say" onClick={() => speak(c)} aria-label="예문 듣기">🔊</button></li>)}</ul>
               </div>
             </div>
             <input type="checkbox" aria-label="외움" checked={known.includes(w.id)} onChange={() => toggleKnown(w.id)} />
@@ -255,7 +264,7 @@ function Quiz({ words, onAnswer }: { words: Word[]; onAnswer: (id: number, ok: b
   return (
     <section className="quiz">
       <p className="kind">{retry && '오답 · '}{i + 1} / {qs.length} · {q.kind}</p>
-      <h2>{q.prompt}</h2>
+      <h2>{q.prompt} {!isKorean(q.prompt) && <button className="say" onClick={() => sayPrompt(q.prompt)} aria-label="문제 듣기">🔊</button>}</h2>
       <div className="choices">
         {q.choices.map((c) => (
           <button
