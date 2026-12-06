@@ -1,3 +1,4 @@
+import AVFoundation
 import Supabase
 import SwiftUI
 
@@ -28,6 +29,15 @@ struct Word: Decodable, Identifiable {
 let perDay = 20
 let kinds = [("word", "단어"), ("phrasal", "구동사"), ("sentence", "문장")]
 func dayOf(_ id: Int) -> Int { (id + perDay - 1) / perDay } // 단어(id 1~1000) 전용: 유의어 점프에만 씀
+
+let tts = AVSpeechSynthesizer()
+func speak(_ text: String) {
+    try? AVAudioSession.sharedInstance().setCategory(.playback) // 무음 스위치 켜져 있어도 들리게
+    tts.stopSpeaking(at: .immediate)
+    let u = AVSpeechUtterance(string: text)
+    u.voice = AVSpeechSynthesisVoice(language: "en-US")
+    tts.speak(u)
+}
 
 func api(_ path: String, _ method: String = "GET") async throws -> Data {
     var req = URLRequest(url: URL(string: "\(Config.api)/api/\(path)")!)
@@ -212,6 +222,8 @@ struct StudyView: View {
                     + Text(w.word).font(.largeTitle.bold())
                     + Text(" \(w.pos)").font(.caption).italic().foregroundStyle(.secondary)
                     + Text(mistakes[w.id].map { " ✗\($0)" } ?? "").font(.subheadline).foregroundStyle(.red)
+                Button { speak(w.word) } label: { Image(systemName: "speaker.wave.2.fill").font(.title2) }
+                    .accessibilityLabel("발음 듣기")
                 VStack(spacing: 8) {
                     Text(w.meaning)
                     HStack {
@@ -223,7 +235,13 @@ struct StudyView: View {
                             }
                         }
                     }
-                    ForEach(w.collocations, id: \.self) { Text($0).opacity(0.85) }
+                    ForEach(w.collocations, id: \.self) { c in
+                        HStack {
+                            Text(c).opacity(0.85)
+                            Button { speak(c) } label: { Image(systemName: "speaker.wave.2") }
+                                .accessibilityLabel("예문 듣기")
+                        }
+                    }
                 }
                 .font(.title3)
                 .blur(radius: covered ? 6 : 0)
@@ -379,6 +397,13 @@ struct QuizView: View {
                 let q = qs[i]
                 Text("\(retry ? "오답 · " : "")\(i + 1) / \(qs.count) · \(q.kind)").foregroundStyle(.secondary)
                 Text(q.prompt).font(.largeTitle.bold()).multilineTextAlignment(.center)
+                if q.prompt.range(of: "[가-힣]", options: .regularExpression) == nil {
+                    // 빈칸은 쉬고 넘어감 (정답 안 알려줌)
+                    Button { speak(q.prompt.replacingOccurrences(of: "_____", with: "...")) } label: {
+                        Image(systemName: "speaker.wave.2.fill").font(.title2)
+                    }
+                    .accessibilityLabel("문제 듣기")
+                }
                 ForEach(q.choices, id: \.self) { c in
                     Button {
                         picked = c
