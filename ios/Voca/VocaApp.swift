@@ -4,11 +4,9 @@ import SwiftUI
 
 // Supabase 값은 루트 .env 에서 만든 Secrets.swift (gitignore). 없으면 루트에서:
 // set -a; . ./.env; printf 'enum Secrets {\n    static let supabaseURL = "%s"\n    static let supabaseKey = "%s"\n}\n' "$SUPABASE_URL" "$VITE_SUPABASE_PUBLISHABLE_KEY" > ios/Voca/Secrets.swift
-// API 는 web(nginx) 주소: /api 를 server 로 프록시함
 enum Config {
     static let supabaseURL = URL(string: Secrets.supabaseURL)!
     static let supabaseKey = Secrets.supabaseKey
-    static let api = "http://localhost:8080"
     static let redirect = URL(string: "voca://login-callback")! // Supabase > Auth > URL Configuration 의 Redirect URLs 에 추가
 }
 
@@ -39,16 +37,8 @@ func speak(_ text: String) {
     tts.speak(u)
 }
 
-func api(_ path: String, _ method: String = "GET") async throws -> Data {
-    var req = URLRequest(url: URL(string: "\(Config.api)/api/\(path)")!)
-    req.httpMethod = method
-    if let token = try? await supabase.auth.session.accessToken { // 게스트(DEBUG)면 토큰 없음: words 만 됨
-        req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-    }
-    let (data, res) = try await URLSession.shared.data(for: req)
-    guard (200..<300).contains((res as? HTTPURLResponse)?.statusCode ?? 0) else { throw URLError(.badServerResponse) }
-    return data
-}
+/// progress·mistakes 행. user_id 는 DB 기본값(auth.uid())과 RLS 가 채우고 거름
+struct Mark: Codable { let word_id: Int; var count: Int? }
 
 @main
 struct VocaApp: App {
@@ -163,13 +153,14 @@ struct StudyView: View {
         .task {
             await loadKnown()
             await loadMistakes()
-            if let rows = try? JSONSerialization.jsonObject(with: await api("kinds")) as? [[Any]] {
-                counts = Dictionary(uniqueKeysWithValues: rows.compactMap { r in (r[0] as? String).map { ($0, r[1] as? Int ?? 0) } })
+            for (k, _) in kinds {
+                counts[k] = try? await supabase.from("words").select("*", head: true, count: .exact).eq("kind", value: k).execute().count
             }
         }
         .task(id: "\(kind)/\(day)") {
             revealed = []
-            words = (try? JSONDecoder().decode([Word].self, from: await api("words?kind=\(kind)&day=\(day)"))) ?? []
+            words = (try? await supabase.from("words").select().eq("kind", value: kind).order("id")
+                .range(from: (day - 1) * perDay, to: day * perDay - 1).execute().value) ?? []
             current = jumpTo ?? words.first?.id
             jumpTo = nil
         }
@@ -299,25 +290,34 @@ struct StudyView: View {
     }
 
     private func loadKnown() async {
-        if let ids = try? JSONDecoder().decode([Int].self, from: await api("progress")) { known = Set(ids) }
+        if let rows: [Mark] = try? await supabase.from("progress").select("word_id").execute().value {
+            known = Set(rows.map(\.word_id))
+        }
     }
 
     private func loadMistakes() async {
-        if let rows = try? JSONDecoder().decode([[Int]].self, from: await api("mistakes")) {
-            mistakes = Dictionary(uniqueKeysWithValues: rows.map { ($0[0], $0[1]) })
+        if let rows: [Mark] = try? await supabase.from("mistakes").select("word_id, count").execute().value {
+            mistakes = Dictionary(uniqueKeysWithValues: rows.map { ($0.word_id, $0.count ?? 1) })
         }
     }
 
     private func toggleKnown(_ id: Int) async {
         let has = known.contains(id)
         if has { known.remove(id) } else { known.insert(id) } // 낙관적 업데이트
-        if (try? await api("progress/\(id)", has ? "DELETE" : "PUT")) == nil { await loadKnown() } // 실패하면 서버 상태로
+        let q = supabase.from("progress")
+        let ok = has
+            ? (try? await q.delete().eq("word_id", value: id).execute()) != nil
+            : (try? await q.upsert(Mark(word_id: id), ignoreDuplicates: true).execute()) != nil
+        if !ok { await loadKnown() } // 실패하면 서버 상태로
     }
 
     // 퀴즈 결과: 틀리면 횟수 +1, 맞히면 틀린 목록에서 뺌
     private func record(_ id: Int, _ ok: Bool) async {
         mistakes[id] = ok ? nil : (mistakes[id] ?? 0) + 1
-        if (try? await api("mistakes/\(id)", ok ? "DELETE" : "PUT")) == nil { await loadMistakes() }
+        let saved = ok
+            ? (try? await supabase.from("mistakes").delete().eq("word_id", value: id).execute()) != nil
+            : (try? await supabase.rpc("miss", params: ["p_word_id": id]).execute()) != nil
+        if !saved { await loadMistakes() }
     }
 }
 
