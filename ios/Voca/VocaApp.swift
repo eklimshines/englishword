@@ -332,7 +332,7 @@ struct Question {
 
 /// 문장에서 단어(+어미, abate → abated)를 빈칸으로. 빈칸 말고 남는 게 없으면 nil
 func blank(_ sentence: String, _ word: String) -> String? {
-    guard let re = try? NSRegularExpression(pattern: NSRegularExpression.escapedPattern(for: word) + "\\w*", options: .caseInsensitive),
+    guard let re = try? NSRegularExpression(pattern: "\\b" + NSRegularExpression.escapedPattern(for: word) + "\\w*", options: .caseInsensitive),
           let m = re.firstMatch(in: sentence, range: NSRange(sentence.startIndex..., in: sentence)) else { return nil }
     let ns = sentence as NSString
     if ns.replacingCharacters(in: m.range, with: "").trimmingCharacters(in: .whitespaces).isEmpty { return nil }
