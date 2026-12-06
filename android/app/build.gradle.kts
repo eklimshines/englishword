@@ -7,6 +7,7 @@ plugins {
 val env = rootProject.file("../.env").takeIf { it.exists() }?.readLines().orEmpty()
     .filter { "=" in it && !it.trimStart().startsWith("#") }
     .associate { it.substringBefore("=").trim() to it.substringAfter("=").trim().trim('"') }
+fun need(k: String) = env[k]?.takeIf { it.isNotBlank() } ?: throw GradleException("루트 .env 에 $k 가 없음 (.env.example 참고)")
 
 android {
     namespace = "com.example.voca"
@@ -17,8 +18,8 @@ android {
         targetSdk = 36
         versionCode = 1
         versionName = "1.0"
-        buildConfigField("String", "SUPABASE_URL", "\"${env["SUPABASE_URL"].orEmpty()}\"")
-        buildConfigField("String", "SUPABASE_KEY", "\"${env["VITE_SUPABASE_PUBLISHABLE_KEY"].orEmpty()}\"")
+        buildConfigField("String", "SUPABASE_URL", "\"${need("SUPABASE_URL")}\"")
+        buildConfigField("String", "SUPABASE_KEY", "\"${need("VITE_SUPABASE_PUBLISHABLE_KEY")}\"")
     }
     buildFeatures { compose = true; buildConfig = true }
 }

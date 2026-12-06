@@ -36,7 +36,7 @@ function makeQuiz(words: Word[]): Question[] {
     shuffle([answer, ...shuffle([...new Set(pool)].filter((x) => x !== answer && !exclude.includes(x))).slice(0, 3)])
   return shuffle(words).map((w) => {
     const others = words.filter((o) => o !== w)
-    const re = new RegExp(w.word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\w*', 'i') // abate → abated 도 매칭
+    const re = new RegExp('\\b' + w.word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\w*', 'i') // abate → abated 도 매칭
     const sentence = shuffle(w.collocations).find((c) => re.test(c) && c.replace(re, '').trim())
     const syn = shuffle(w.synonyms)[0]?.word
     const kinds = ['meaning', 'word', ...(syn ? ['synonym'] : []), ...(sentence ? ['sentence'] : [])]

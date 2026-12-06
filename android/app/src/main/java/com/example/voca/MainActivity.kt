@@ -113,7 +113,8 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         prefs = getSharedPreferences("voca", MODE_PRIVATE)
         tts = TextToSpeech(this) { if (it == TextToSpeech.SUCCESS) tts?.language = Locale.US }
-        supabase.handleDeeplinks(intent)
+        // 회전·최근 앱에서 다시 만들어질 땐 처음 받은 로그인 링크를 또 처리하지 않음 (로그아웃 후 다시 로그인되는 것 방지)
+        if (savedInstanceState == null && (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0) supabase.handleDeeplinks(intent)
         enableEdgeToEdge()
         setContent {
             MaterialTheme(colorScheme = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()) {
@@ -141,7 +142,7 @@ fun App() {
     val scope = rememberCoroutineScope()
     Box(Modifier.safeDrawingPadding()) {
         when {
-            status is SessionStatus.Authenticated || guest ->
+            status is SessionStatus.Authenticated || status is SessionStatus.RefreshFailure || guest -> // RefreshFailure: 오프라인이라 갱신만 실패한 것
                 StudyView(onLogout = { guest = false; scope.launch { runCatching { supabase.auth.signOut() } } })
             status is SessionStatus.Initializing -> {}
             else -> LoginView(onGuest = { guest = true })
@@ -201,6 +202,7 @@ fun StudyView(onLogout: () -> Unit) {
     var mistakes by remember { mutableStateOf(mapOf<Int, Int>()) } // word id → 틀린 횟수
     var revealed by remember { mutableStateOf(setOf<Int>()) }
     var jumpTo by remember { mutableStateOf<Int?>(null) }
+    var loads by remember { mutableIntStateOf(0) } // DAY 를 불러온 횟수: 결과가 전과 같아도 스크롤/점프 처리하려고
     val scope = rememberCoroutineScope()
 
     val shown = words.filter { (!onlyUnknown || it.id !in known) && (!onlyMissed || it.id in mistakes) }
@@ -240,8 +242,9 @@ fun StudyView(onLogout: () -> Unit) {
     LaunchedEffect(kind, day) {
         revealed = emptySet()
         words = runCatching { parseWords(api("words?kind=$kind&day=$day")) }.getOrDefault(emptyList())
+        loads++
     }
-    LaunchedEffect(words) { // 새 DAY 를 불러오면 처음(또는 유의어로 점프한 단어)부터
+    LaunchedEffect(loads) { // 새 DAY 를 불러오면 처음(또는 유의어로 점프한 단어)부터
         pager.scrollToPage(shown.indexOfFirst { it.id == jumpTo }.coerceAtLeast(0))
         jumpTo = null
     }
@@ -292,7 +295,7 @@ fun StudyView(onLogout: () -> Unit) {
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
             when {
                 mode == "quiz" -> QuizView(words) { id, ok -> record(id, ok) }
-                words.isEmpty() -> Text("아직 데이터가 없어요", color = Color.Gray)
+                shown.isEmpty() -> Text(if (words.isEmpty()) "아직 데이터가 없어요" else "조건에 맞는 카드가 없어요", color = Color.Gray)
                 else -> HorizontalPager(
                     pager, Modifier.fillMaxSize().padding(top = 16.dp),
                     contentPadding = PaddingValues(horizontal = 16.dp), pageSpacing = 16.dp,
@@ -379,7 +382,7 @@ data class Question(val id: Int, val kind: String, val prompt: String, val answe
 
 /** 문장에서 단어(+어미, abate → abated)를 빈칸으로. 빈칸 말고 남는 게 없으면 null */
 fun blank(sentence: String, word: String): String? {
-    val m = Regex(Regex.escape(word) + "\\w*", RegexOption.IGNORE_CASE).find(sentence) ?: return null
+    val m = Regex("\\b" + Regex.escape(word) + "\\w*", RegexOption.IGNORE_CASE).find(sentence) ?: return null
     if (sentence.removeRange(m.range).isBlank()) return null
     return sentence.replaceRange(m.range, "_____")
 }
