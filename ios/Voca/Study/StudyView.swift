@@ -38,6 +38,7 @@ struct StudyView: View {
         }
         .task { await vm.loadUser() }
         .task(id: "\(vm.kind)/\(vm.day)") { await vm.loadDay() }
+        .onChange(of: vm.shown.map(\.id)) { vm.keepCurrentShown() }
         .onChange(of: "\(vm.kind)/\(vm.day)/\(vm.current ?? 0)") { tts.stopSpeaking(at: .immediate) } // 카드·DAY 이동하면 읽던 음성 끊기
     }
 

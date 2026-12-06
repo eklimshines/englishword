@@ -51,6 +51,14 @@ final class StudyViewModel {
 
     func reveal(_ id: Int) { revealed.insert(id) }
 
+    /// 필터·외움 체크로 보던 카드가 목록에서 빠지면 그다음 카드로 (번호와 보이는 카드가 어긋나지 않게)
+    func keepCurrentShown() {
+        guard let c = current, !shown.contains(where: { $0.id == c }) else { return }
+        let ids = Set(shown.map(\.id))
+        let from = words.firstIndex { $0.id == c } ?? 0
+        current = words[from...].first { ids.contains($0.id) }?.id ?? shown.last?.id
+    }
+
     func go(_ d: Int) {
         let i = idx + d
         if shown.indices.contains(i) { current = shown[i].id }
