@@ -137,6 +137,8 @@ function Study({ session }: { session: Session }) {
     fetch(`/api/words?kind=${kind}&day=${day}`).then((r) => r.json()).then(setWords)
   }, [kind, day])
 
+  useEffect(() => () => speechSynthesis.cancel(), [idx, kind, day]) // 카드·DAY 이동하거나 화면 떠나면 읽던 음성 끊기
+
   useEffect(() => {
     if (jumpTo && words.some((w) => w.id === jumpTo)) {
       document.getElementById(`w${jumpTo}`)?.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'start' })
@@ -246,6 +248,7 @@ function Quiz({ words, onAnswer }: { words: Word[]; onAnswer: (id: number, ok: b
   const [picked, setPicked] = useState<string | null>(null)
   const [wrong, setWrong] = useState<Question[]>([])
   const q = qs[i]
+  useEffect(() => () => speechSynthesis.cancel(), [i])
   const start = (next: Question[] | null) => { setRetry(next); setI(0); setWrong([]) }
 
   if (!qs.length) return null

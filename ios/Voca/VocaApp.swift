@@ -173,6 +173,7 @@ struct StudyView: View {
             current = jumpTo ?? words.first?.id
             jumpTo = nil
         }
+        .onChange(of: "\(kind)/\(day)/\(current ?? 0)") { tts.stopSpeaking(at: .immediate) } // 카드·DAY 이동하면 읽던 음성 끊기
     }
 
     private var header: some View {
@@ -416,7 +417,7 @@ struct QuizView: View {
                 }
                 .allowsHitTesting(picked == nil)
                 if picked != nil {
-                    Button("다음") { picked = nil; i += 1 }.buttonStyle(.borderedProminent)
+                    Button("다음") { tts.stopSpeaking(at: .immediate); picked = nil; i += 1 }.buttonStyle(.borderedProminent)
                 }
             }
         }
